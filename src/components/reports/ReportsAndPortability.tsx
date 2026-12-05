@@ -4,11 +4,36 @@ import autoTable from 'jspdf-autotable';
 import { localDb } from '../../lib/offlineSync';
 import { computeSummaryMetrics } from '../../lib/bpCalculations';
 import { exportToCSV, exportToJSON, importFromFile } from '../../lib/dataPortability';
-import type { ContextTag } from '../../types/health';
+import type { BpReading, ContextTag } from '../../types/health';
 import { FileText, Download, Upload, CheckCircle2 } from 'lucide-react';
 
 interface ReportsAndPortabilityProps {
   userId: string;
+}
+
+const CONTEXT_LABELS: Record<string, string> = {
+  ayunas: 'En ayunas',
+  medicacion: 'Con medicación',
+  entreno: 'Tras entrenar',
+  estres: 'Estrés / mal descanso',
+  reposo: 'En reposo',
+  manana: 'Mañana',
+  tarde: 'Tarde',
+  noche: 'Noche',
+  cafeina: 'Cafeína',
+};
+
+function formatContextColumn(reading: BpReading): string {
+  const labels = (reading.tags || []).map((tag) => {
+    const clean = tag.trim().toLowerCase();
+    return CONTEXT_LABELS[clean] || tag.charAt(0).toUpperCase() + tag.slice(1);
+  });
+
+  if (reading.is_triple_avg) {
+    labels.push('Triple toma');
+  }
+
+  return labels.length > 0 ? labels.join(', ') : '-';
 }
 
 export function ReportsAndPortability({ userId }: ReportsAndPortabilityProps) {
@@ -97,7 +122,7 @@ export function ReportsAndPortability({ userId }: ReportsAndPortabilityProps) {
     // Tabla detallada de tomas
     autoTable(doc, {
       startY: nextY,
-      head: [['Fecha y Hora', 'Sistólica', 'Diastólica', 'Pulso', 'Tipo', 'Contexto / Notas']],
+      head: [['Fecha y Hora', 'Sistólica', 'Diastólica', 'Pulso', 'Contexto', 'Síntomas / Notas']],
       body: filtered.map((r) => [
         new Date(r.measured_at).toLocaleString('es-ES', {
           day: '2-digit',
@@ -109,8 +134,8 @@ export function ReportsAndPortability({ userId }: ReportsAndPortabilityProps) {
         `${r.systolic} mmHg`,
         `${r.diastolic} mmHg`,
         `${r.pulse} lpm`,
-        r.is_triple_avg ? 'Triple toma' : 'Simple',
-        [...r.tags, ...r.symptoms, r.notes].filter(Boolean).join(', ') || '-',
+        formatContextColumn(r),
+        [...r.symptoms, r.notes].filter(Boolean).join(', ') || '-',
       ]),
       styles: { fontSize: 8.5, cellPadding: 2.5 },
       headStyles: { fillColor: [225, 29, 72] },

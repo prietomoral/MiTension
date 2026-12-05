@@ -8,13 +8,12 @@ export async function exportToJSON() {
   const readings = await localDb.readings.toArray();
   const medications = await localDb.medications.toArray();
   const logs = await localDb.medicationLogs.toArray();
-  const habits = await localDb.habits.toArray();
-
+  
   const backup = {
     app: 'MiTension',
     exported_at: new Date().toISOString(),
     version: 1,
-    data: { readings, medications, logs, habits }
+    data: { readings, medications, logs }
   };
 
   triggerDownload(

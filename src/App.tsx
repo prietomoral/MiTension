@@ -5,7 +5,7 @@ import { ClinicalDashboard } from './components/dashboard/ClinicalDashboard';
 import { MedicationManager } from './components/health/MedicationManager';
 import { ReportsAndPortability } from './components/reports/ReportsAndPortability';
 import { supabase } from './lib/supabase';
-import { pullFromCloud } from './lib/offlineSync';
+import { pullFromCloud, subscribeToCloudChanges } from './lib/offlineSync';
 import { useOfflineSync } from './hooks/useOfflineSync';
 import { AuthScreen } from './components/auth/AuthScreen';
 import {
@@ -26,25 +26,42 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [guestMode, setGuestMode] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('registro');
+  const [syncVersion, setSyncVersion] = useState(0);
   const { isOnline, pendingCount, isSyncing, triggerSync } = useOfflineSync();
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       if (session?.user) {
-        pullFromCloud(session.user.id).catch(console.error);
+        pullFromCloud(session.user.id)
+          .then(() => setSyncVersion((v) => v + 1))
+          .catch(console.error);
       }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
       if (session?.user) {
-        pullFromCloud(session.user.id).catch(console.error);
+        pullFromCloud(session.user.id)
+          .then(() => setSyncVersion((v) => v + 1))
+          .catch(console.error);
       }
     });
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Suscripción en tiempo real para recibir inserciones, cambios y borrados al instante
+  useEffect(() => {
+    const uid = session?.user?.id;
+    if (!uid) return;
+
+    const unsubscribe = subscribeToCloudChanges(uid, () => {
+      setSyncVersion((v) => v + 1);
+    });
+
+    return () => unsubscribe();
+  }, [session?.user?.id]);
 
   if (!session && !guestMode) {
     return <AuthScreen onGuestMode={() => setGuestMode(true)} />;
@@ -91,9 +108,13 @@ export function App() {
             </button>
 
             <button
-              onClick={() => {
-                if (guestMode) setGuestMode(false);
-                else supabase.auth.signOut();
+              onClick={async () => {
+                if (guestMode) {
+                  setGuestMode(false);
+                } else {
+                  await supabase.auth.signOut({ scope: 'local' });
+                  setSession(null);
+                }
               }}
               title="Cerrar sesión"
               className="p-2 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition"
@@ -135,11 +156,11 @@ export function App() {
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
         {activeTab === 'registro' && <QuickEntryForm userId={userId} />}
 
-        {activeTab === 'dashboard' && <ClinicalDashboard />}
+        {activeTab === 'dashboard' && <ClinicalDashboard key={`dash-${syncVersion}`} />}
 
-        {activeTab === 'salud' && <MedicationManager userId={userId} />}
+        {activeTab === 'salud' && <MedicationManager key={`med-${syncVersion}`} userId={userId} />}
 
-        {activeTab === 'informes' && <ReportsAndPortability userId={userId} />}
+        {activeTab === 'informes' && <ReportsAndPortability key={`rep-${syncVersion}`} userId={userId} />}
       </main>
     </div>
   );
