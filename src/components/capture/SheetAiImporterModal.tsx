@@ -148,12 +148,6 @@ export function SheetAiImporterModal({
   };
 
   const analyzeImageWithGemini = async (file: File) => {
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      setError('Falta VITE_GEMINI_API_KEY en tu archivo .env.local.');
-      return;
-    }
-
     setLoading(true);
     setError(null);
     setPreviewUrl(URL.createObjectURL(file));
@@ -181,51 +175,34 @@ No incluyas la fila final de "MEDIA" global en readings. Devuelve ÚNICAMENTE JS
   ]
 }`;
 
-      const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
-      let json: any = null;
-      let lastError = '';
-
-      for (const modelName of modelsToTry) {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
                 {
-                  parts: [
-                    { text: prompt },
-                    {
-                      inline_data: {
-                        mime_type: file.type || 'image/jpeg',
-                        data: base64Data,
-                      },
-                    },
-                  ],
+                  inline_data: {
+                    mime_type: file.type || 'image/jpeg',
+                    data: base64Data,
+                  },
                 },
               ],
-              generationConfig: {
-                temperature: 0.1,
-                responseMimeType: 'application/json',
-              },
-            }),
-          }
-        );
+            },
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
 
-        if (response.ok) {
-          json = await response.json();
-          break;
-        }
+      const json = await response.json();
 
-        lastError = `Error API Gemini (${response.status}): ${await response.text()}`;
-        if (response.status !== 503 && response.status !== 429) {
-          throw new Error(lastError);
-        }
-      }
-
-      if (!json) {
-        throw new Error(lastError || 'Los modelos de IA están saturados temporalmente.');
+      if (!response.ok) {
+        throw new Error(json.error || `Error del servidor (${response.status})`);
       }
 
       const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
