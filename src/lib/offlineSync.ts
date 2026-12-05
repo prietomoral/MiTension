@@ -108,3 +108,23 @@ if (typeof window !== 'undefined') {
     syncPendingData().catch(console.error);
   });
 }
+
+export async function saveDailyHabit(habit: Omit<DailyHabit, 'id' | 'synced'>): Promise<DailyHabit> {
+  const existing = await localDb.habits.where('log_date').equals(habit.log_date).first();
+  const record: DailyHabit = {
+    ...habit,
+    id: existing?.id || crypto.randomUUID(),
+    synced: false,
+  };
+
+  await localDb.habits.put(record);
+
+  if (navigator.onLine) {
+    const { synced, ...payload } = record;
+    supabase.from('daily_habits').upsert(payload).then(({ error }) => {
+      if (!error) localDb.habits.update(record.id, { synced: true });
+    });
+  }
+
+  return record;
+}

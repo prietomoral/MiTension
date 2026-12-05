@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { QuickEntryForm } from './components/capture/QuickEntryForm';
+import { ClinicalDashboard } from './components/dashboard/ClinicalDashboard';
+import { MedicationManager } from './components/health/MedicationManager';
+import { ReportsAndPortability } from './components/reports/ReportsAndPortability';
 import { supabase } from './lib/supabase';
 import { pullFromCloud } from './lib/offlineSync';
-import { exportToCSV, exportToJSON } from './lib/dataPortability';
 import { useOfflineSync } from './hooks/useOfflineSync';
 import { AuthScreen } from './components/auth/AuthScreen';
 import {
@@ -15,7 +18,6 @@ import {
   Activity,
   Pill,
   FileText,
-  Download
 } from 'lucide-react';
 
 type Tab = 'registro' | 'dashboard' | 'salud' | 'informes';
@@ -106,7 +108,7 @@ export function App() {
           {[
             { id: 'registro', label: 'Registrar Toma', icon: PlusCircle },
             { id: 'dashboard', label: 'Gráficas y Corazón', icon: Activity },
-            { id: 'salud', label: 'Medicación y Hábitos', icon: Pill },
+            { id: 'salud', label: 'Mi Pastillero', icon: Pill },
             { id: 'informes', label: 'Informes y Datos', icon: FileText },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -131,57 +133,13 @@ export function App() {
 
       {/* Contenido principal */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
-        {activeTab === 'registro' && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <h2 className="text-lg font-semibold mb-1">Nueva medición</h2>
-            <p className="text-sm text-slate-500 mb-4">
-              Aquí irá el formulario con autopaso, triple toma, voz y OCR (Usuario activo: {userId.slice(0, 8)}...).
-            </p>
-          </div>
-        )}
+        {activeTab === 'registro' && <QuickEntryForm userId={userId} />}
 
-        {activeTab === 'dashboard' && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <h2 className="text-lg font-semibold mb-1">Evolución y Análisis Vascular</h2>
-            <p className="text-sm text-slate-500">
-              Aquí irán las gráficas de doble curva, métricas PAM/PP y el esquema interactivo de corazón y arterias.
-            </p>
-          </div>
-        )}
+        {activeTab === 'dashboard' && <ClinicalDashboard />}
 
-        {activeTab === 'salud' && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <h2 className="text-lg font-semibold mb-1">Medicación, Dieta y Ejercicio</h2>
-            <p className="text-sm text-slate-500">
-              Aquí irá el control de stock de pastillas, avisos de receta y recomendaciones adaptativas.
-            </p>
-          </div>
-        )}
+        {activeTab === 'salud' && <MedicationManager userId={userId} />}
 
-        {activeTab === 'informes' && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <h2 className="text-lg font-semibold">Portabilidad e Informes Clínicos</h2>
-            <p className="text-sm text-slate-500">
-              Exporta tu historial completo o genera el informe PDF para tu consulta médica.
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                onClick={exportToCSV}
-                className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition"
-              >
-                <Download className="w-4 h-4" />
-                Exportar CSV (Excel)
-              </button>
-              <button
-                onClick={exportToJSON}
-                className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition"
-              >
-                <Download className="w-4 h-4" />
-                Copia de seguridad JSON
-              </button>
-            </div>
-          </div>
-        )}
+        {activeTab === 'informes' && <ReportsAndPortability userId={userId} />}
       </main>
     </div>
   );
