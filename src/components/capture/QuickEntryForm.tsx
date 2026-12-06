@@ -1,6 +1,6 @@
-import { useState, useRef } from 'react';
-import { saveBpReading } from '../../lib/offlineSync';
-import type { ContextTag } from '../../types/health';
+import { useState, useRef, useEffect } from 'react';
+import { saveBpReading, localDb } from '../../lib/offlineSync';
+import type { ContextTag, Medication, MedicationLog } from '../../types/health';
 import { TripleMeasureModal } from './TripleMeasureModal';
 import { VoiceOcrCapture } from './VoiceOcrCapture';
 import { SheetAiImporterModal } from './SheetAiImporterModal';
@@ -16,6 +16,7 @@ import {
   Sunrise,
   Clock,
   FileSpreadsheet,
+  BellRing,
 } from 'lucide-react';
 
 interface QuickEntryFormProps {
@@ -39,6 +40,24 @@ const COMMON_SYMPTOMS = [
   'Zumbido oídos',
 ];
 
+function isSameCalendarDay(dateStr: string | undefined, targetDate: Date): boolean {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return false;
+  return (
+    d.getFullYear() === targetDate.getFullYear() &&
+    d.getMonth() === targetDate.getMonth() &&
+    d.getDate() === targetDate.getDate()
+  );
+}
+
+function formatMedicationLabel(med: Medication): string {
+  const name = String((med as any).name ?? '').trim();
+  const dosage = String((med as any).dosage ?? '').trim();
+  if (!name) return '';
+  return dosage && dosage.toLowerCase() !== 'según pauta' ? `${name} ${dosage}` : name;
+}
+
 export function QuickEntryForm({ userId }: QuickEntryFormProps) {
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
@@ -52,6 +71,8 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
   const [selectedTags, setSelectedTags] = useState<ContextTag[]>([]);
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
+  const [medReminder, setMedReminder] = useState<string | null>(null);
+  const [takenTodayMeds, setTakenTodayMeds] = useState<string[]>([]);
 
   // Datos de triple toma si procede
   const [isTripleAvg, setIsTripleAvg] = useState(false);
@@ -68,6 +89,67 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
   const sysRef = useRef<HTMLInputElement>(null);
   const diaRef = useRef<HTMLInputElement>(null);
   const pulRef = useRef<HTMLInputElement>(null);
+
+  // Consulta las tomas registradas hoy en medicationLogs y las cruza con medications
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadTakenTodayMedications = async () => {
+      try {
+        const targetDay = measuredAt ? new Date(measuredAt) : new Date();
+        const [allMeds, allLogs]: [Medication[], MedicationLog[]] = await Promise.all([
+          localDb.medications.toArray(),
+          localDb.medicationLogs.toArray(),
+        ]);
+
+        const medsById = new Map<string, Medication>();
+        for (const med of allMeds) {
+          const belongsToUser =
+            !(med as any).user_id || (med as any).user_id === userId || userId === 'guest';
+          if (belongsToUser && med.active !== false) {
+            medsById.set(med.id, med);
+          }
+        }
+
+        const takenLabels: string[] = [];
+        for (const log of allLogs) {
+          const logBelongsToUser =
+            !(log as any).user_id || (log as any).user_id === userId || userId === 'guest';
+          if (!logBelongsToUser) continue;
+          if (!isSameCalendarDay(log.taken_at, targetDay)) continue;
+
+          const med = medsById.get(log.medication_id);
+          if (med) {
+            const label = formatMedicationLabel(med);
+            if (label) takenLabels.push(label);
+          }
+        }
+
+        if (!cancelled) {
+          setTakenTodayMeds(Array.from(new Set(takenLabels)));
+        }
+      } catch {
+        if (!cancelled) {
+          setTakenTodayMeds([]);
+        }
+      }
+    };
+
+    loadTakenTodayMedications();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, measuredAt, historyVersion, showSheetImporter]);
+
+  const appendTakenMedsToNotes = (meds: string[]) => {
+    const text = `Medicación tomada hoy: ${meds.join(', ')}`;
+    setNotes((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return text;
+      if (trimmed.toLowerCase().includes(text.toLowerCase())) return trimmed;
+      return `${trimmed} · ${text}`;
+    });
+  };
 
   // Autopaso inteligente entre campos
   const handleSystolicChange = (value: string) => {
@@ -91,9 +173,27 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
   };
 
   const toggleTag = (tag: ContextTag) => {
+    const activating = !selectedTags.includes(tag);
+
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
+
+    if (tag === 'medicacion') {
+      if (!activating) {
+        setMedReminder(null);
+        return;
+      }
+
+      if (takenTodayMeds.length > 0) {
+        setMedReminder(null);
+        appendTakenMedsToNotes(takenTodayMeds);
+      } else {
+        setMedReminder(
+          'No consta ninguna toma registrada hoy en tu pastillero. Recuerda tomar tu medicación si corresponde y anotarla.'
+        );
+      }
+    }
   };
 
   const toggleSymptom = (symptom: string) => {
@@ -130,6 +230,7 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
     setDiastolic('');
     setPulse('');
     setNotes('');
+    setMedReminder(null);
     setIsTripleAvg(false);
     setRawReadings(undefined);
     setSavedToast(true);
@@ -299,6 +400,22 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
                 );
               })}
             </div>
+
+            {medReminder && (
+              <div className="mt-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <BellRing className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{medReminder}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMedReminder(null)}
+                  className="underline font-medium shrink-0"
+                >
+                  Entendido
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Síntomas */}
