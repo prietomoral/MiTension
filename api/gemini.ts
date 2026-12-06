@@ -1,3 +1,5 @@
+declare const process: { env: { GEMINI_API_KEY?: string } };
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método no permitido' });
@@ -32,7 +34,6 @@ export default async function handler(req: any, res: any) {
       lastStatus = response.status;
       lastError = `Error API Gemini (${response.status}): ${await response.text()}`;
 
-      // Continúa al siguiente modelo si hay saturación (429/503) o si el modelo no existe (404)
       if (response.status !== 503 && response.status !== 429 && response.status !== 404) {
         return res.status(response.status).json({ error: lastError });
       }
