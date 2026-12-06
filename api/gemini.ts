@@ -10,8 +10,9 @@ export default async function handler(req: any, res: any) {
 
   try {
     const { contents, generationConfig } = req.body || {};
-    const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    const modelsToTry = ['gemini-2.5-flash', 'gemini-3.5-flash-lite'];
     let lastError = '';
+    let lastStatus = 500;
 
     for (const modelName of modelsToTry) {
       const response = await fetch(
@@ -28,13 +29,16 @@ export default async function handler(req: any, res: any) {
         return res.status(200).json(data);
       }
 
+      lastStatus = response.status;
       lastError = `Error API Gemini (${response.status}): ${await response.text()}`;
-      if (response.status !== 503 && response.status !== 429) {
+
+      // Continúa al siguiente modelo si hay saturación (429/503) o si el modelo no existe (404)
+      if (response.status !== 503 && response.status !== 429 && response.status !== 404) {
         return res.status(response.status).json({ error: lastError });
       }
     }
 
-    return res.status(503).json({ error: lastError || 'Modelos de IA saturados temporalmente' });
+    return res.status(lastStatus).json({ error: lastError || 'Modelos de IA no disponibles temporalmente' });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Error interno en /api/gemini' });
   }
