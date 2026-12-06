@@ -4,6 +4,7 @@ import { QuickEntryForm } from './components/capture/QuickEntryForm';
 import { ClinicalDashboard } from './components/dashboard/ClinicalDashboard';
 import { MedicationManager } from './components/health/MedicationManager';
 import { ReportsAndPortability } from './components/reports/ReportsAndPortability';
+import { DailyMedicationReminder } from './components/medications/DailyMedicationReminder';
 import { supabase } from './lib/supabase';
 import { pullFromCloud, subscribeToCloudChanges } from './lib/offlineSync';
 import { useOfflineSync } from './hooks/useOfflineSync';
@@ -153,8 +154,16 @@ export function App() {
       </header>
 
       {/* Contenido principal */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
-        {activeTab === 'registro' && <QuickEntryForm userId={userId} />}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 space-y-6">
+        <DailyMedicationReminder
+          key={`rem-${syncVersion}-${activeTab}`}
+          userId={userId}
+          onMedicationTaken={() => setSyncVersion((v) => v + 1)}
+        />
+
+        {activeTab === 'registro' && (
+          <QuickEntryForm userId={userId} refreshTrigger={syncVersion} />
+        )}
 
         {activeTab === 'dashboard' && <ClinicalDashboard key={`dash-${syncVersion}`} />}
 

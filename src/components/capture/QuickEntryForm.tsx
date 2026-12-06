@@ -21,6 +21,7 @@ import {
 
 interface QuickEntryFormProps {
   userId: string;
+  refreshTrigger?: number;
 }
 
 const CONTEXT_OPTIONS: Array<{ id: ContextTag; label: string; icon: any }> = [
@@ -58,7 +59,7 @@ function formatMedicationLabel(med: Medication): string {
   return dosage && dosage.toLowerCase() !== 'según pauta' ? `${name} ${dosage}` : name;
 }
 
-export function QuickEntryForm({ userId }: QuickEntryFormProps) {
+export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormProps) {
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
   const [pulse, setPulse] = useState('');
@@ -105,7 +106,9 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
         const medsById = new Map<string, Medication>();
         for (const med of allMeds) {
           const belongsToUser =
-            !(med as any).user_id || (med as any).user_id === userId || userId === 'guest';
+            !(med as any).user_id ||
+            (med as any).user_id === userId ||
+            userId === 'local-guest-user';
           if (belongsToUser && med.active !== false) {
             medsById.set(med.id, med);
           }
@@ -114,7 +117,9 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
         const takenLabels: string[] = [];
         for (const log of allLogs) {
           const logBelongsToUser =
-            !(log as any).user_id || (log as any).user_id === userId || userId === 'guest';
+            !(log as any).user_id ||
+            (log as any).user_id === userId ||
+            userId === 'local-guest-user';
           if (!logBelongsToUser) continue;
           if (!isSameCalendarDay(log.taken_at, targetDay)) continue;
 
@@ -139,7 +144,7 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
     return () => {
       cancelled = true;
     };
-  }, [userId, measuredAt, historyVersion, showSheetImporter]);
+  }, [userId, measuredAt, historyVersion, showSheetImporter, refreshTrigger]);
 
   const appendTakenMedsToNotes = (meds: string[]) => {
     const text = `Medicación tomada hoy: ${meds.join(', ')}`;
