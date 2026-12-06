@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { HeartPulse, Mail, Lock, AlertCircle, CheckCircle2, Loader2, Smartphone } from 'lucide-react';
+import { AppFooter } from '../AppFooter';
 
 interface AuthScreenProps {
   onGuestMode: () => void;
@@ -192,6 +193,8 @@ export function AuthScreen({ onGuestMode }: AuthScreenProps) {
               <span>Continuar sin cuenta (solo guardado local)</span>
             </button>
           </div>
+
+          <AppFooter compact />
         </div>
       </div>
     </div>

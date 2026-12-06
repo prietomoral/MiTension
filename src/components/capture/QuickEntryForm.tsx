@@ -5,6 +5,7 @@ import { TripleMeasureModal } from './TripleMeasureModal';
 import { VoiceOcrCapture } from './VoiceOcrCapture';
 import { SheetAiImporterModal } from './SheetAiImporterModal';
 import { ReadingsHistory } from '../history/ReadingsHistory';
+import { AppFooter } from '../AppFooter';
 import {
   Timer,
   CheckCircle2,
@@ -361,6 +362,8 @@ export function QuickEntryForm({ userId }: QuickEntryFormProps) {
 
       {/* Historial completo con rectificación y eliminación */}
       <ReadingsHistory userId={userId} refreshTrigger={historyVersion} />
+
+      <AppFooter />
 
       {/* Modal Triple Toma */}
       {showTripleModal && (
