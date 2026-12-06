@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import Tesseract from 'tesseract.js';
 import { Mic, MicOff, Camera, Upload, Loader2, X, Aperture, Check } from 'lucide-react';
 
 interface ExtractedReading {
@@ -39,40 +38,29 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
     };
   }, []);
 
-  // Preprocesa imagen/canvas en blanco y negro con alto contraste para mejorar lectura en papel y LCD
-  const preprocessForOcr = (source: HTMLVideoElement | HTMLImageElement): HTMLCanvasElement => {
-    const width = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
-    const height = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = width || 1280;
-    canvas.height = height || 720;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return canvas;
-
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imgData.data;
-
-    // Convertir a escala de grises y aumentar contraste para resaltar lápiz/tinta tenue
-    const contrast = 1.65;
-    const intercept = 128 * (1 - contrast);
-
-    for (let i = 0; i < data.length; i += 4) {
-      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const enhanced = Math.min(255, Math.max(0, gray * contrast + intercept));
-      data[i] = enhanced;
-      data[i + 1] = enhanced;
-      data[i + 2] = enhanced;
+  const applyExtractedReadings = (readings: ExtractedReading[]) => {
+    if (readings.length === 1) {
+      const r = readings[0];
+      setDetectedBatch([]);
+      onValuesExtracted(r);
+      setFeedback(
+        `Detectado: ${r.systolic}/${r.diastolic} mmHg${r.pulse ? ` • Pulso: ${r.pulse} lpm` : ''}`
+      );
+    } else if (readings.length > 1) {
+      setDetectedBatch(readings);
+      onValuesExtracted(readings[0]);
+      setFeedback(
+        `Se detectaron ${readings.length} tomas. Primera aplicada (${readings[0].systolic}/${readings[0].diastolic}); pulsa abajo otra si quieres cargarla:`
+      );
+    } else {
+      setDetectedBatch([]);
+      setFeedback(
+        'No se pudieron leer cifras claras. Acerca más la pantalla del tensiómetro o la toma con buena luz.'
+      );
     }
-
-    ctx.putImageData(imgData, 0, 0);
-    return canvas;
   };
 
-  // Extrae una o varias tríadas (Sistólica, Diastólica, Pulso) del texto reconocido
+  // Extrae tríadas desde texto dictado por voz
   const parseReadingsFromText = (rawText: string) => {
     const numbers = (rawText.match(/\d{2,3}/g) || [])
       .map(Number)
@@ -85,7 +73,6 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
       const a = numbers[i];
       const b = numbers[i + 1];
 
-      // Validar que parezca una pareja sistólica (90-240) / diastólica (45-140)
       if (a >= 85 && a <= 245 && b >= 40 && b <= 140 && a > b) {
         const c = numbers[i + 2];
         const hasPulse = c !== undefined && c >= 40 && c <= 190;
@@ -100,25 +87,7 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
       }
     }
 
-    if (readings.length === 1) {
-      const r = readings[0];
-      setDetectedBatch([]);
-      onValuesExtracted(r);
-      setFeedback(
-        `Detectado: ${r.systolic}/${r.diastolic} mmHg${r.pulse ? ` • Pulso: ${r.pulse} lpm` : ''}`
-      );
-    } else if (readings.length > 1) {
-      setDetectedBatch(readings);
-      onValuesExtracted(readings[0]);
-      setFeedback(
-        `Se detectaron ${readings.length} tomas en la hoja. Primera aplicada (${readings[0].systolic}/${readings[0].diastolic}); selecciona abajo otra si quieres cargarla:`
-      );
-    } else {
-      setDetectedBatch([]);
-      setFeedback(
-        'No se pudieron leer cifras claras. Acerca más la hoja/pantalla a la cámara con buena luz o sube una foto nítida.'
-      );
-    }
+    applyExtractedReadings(readings);
   };
 
   const handleVoiceDictation = () => {
@@ -155,18 +124,108 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
     recognition.start();
   };
 
-  const runOcrOnCanvas = async (canvas: HTMLCanvasElement) => {
+  // Convierte el canvas/imagen a JPEG limpio y comprimido para enviar a /api/gemini
+  const sourceToJpegBase64 = (source: HTMLVideoElement | HTMLImageElement): string => {
+    const rawW = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
+    const rawH = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+
+    const maxDim = 1400;
+    let width = rawW || 1280;
+    let height = rawH || 720;
+
+    if (width > maxDim || height > maxDim) {
+      const scale = Math.min(maxDim / width, maxDim / height);
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(source, 0, 0, width, height);
+    }
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    return dataUrl.split(',')[1] || '';
+  };
+
+  const runGeminiOcr = async (base64Data: string) => {
     setOcrLoading(true);
-    setFeedback('Analizando imagen en alta resolución...');
+    setFeedback('Leyendo cifras de tensión con IA...');
 
     try {
-      const { data } = await Tesseract.recognize(canvas, 'eng', {
-        tessedit_char_whitelist: '0123456789/ ',
-      } as any);
+      const prompt = `Analiza esta foto de un tensiómetro digital o de una o varias mediciones de tensión arterial.
+Extrae todas las lecturas visibles con:
+- "systolic": número entero de presión sistólica (alta, normalmente 80-250).
+- "diastolic": número entero de presión diastólica (baja, normalmente 40-150).
+- "pulse": número entero de pulso/latidos por minuto (si no se ve claramente, pon null).
 
-      parseReadingsFromText(data.text);
-    } catch {
-      setFeedback('Error al procesar la imagen.');
+No inventes cifras. Si algún dato no está claro o no aparece, pon null. Devuelve ÚNICAMENTE JSON válido con esta estructura:
+{
+  "readings": [
+    { "systolic": 124, "diastolic": 78, "pulse": 66 }
+  ]
+}`;
+
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: 'image/jpeg',
+                    data: base64Data,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+
+      const json = await response.json();
+      if (!response.ok) {
+        throw new Error(json.error || `Error del servidor (${response.status})`);
+      }
+
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      const parsed = JSON.parse(rawText);
+
+      const cleanReadings: ExtractedReading[] = Array.isArray(parsed.readings)
+        ? parsed.readings
+            .filter(
+              (r: any) =>
+                typeof r?.systolic === 'number' &&
+                r.systolic >= 70 &&
+                r.systolic <= 260 &&
+                typeof r?.diastolic === 'number' &&
+                r.diastolic >= 35 &&
+                r.diastolic <= 160
+            )
+            .map((r: any) => ({
+              systolic: Math.round(r.systolic),
+              diastolic: Math.round(r.diastolic),
+              pulse:
+                typeof r?.pulse === 'number' && r.pulse >= 35 && r.pulse <= 220
+                  ? Math.round(r.pulse)
+                  : undefined,
+            }))
+        : [];
+
+      applyExtractedReadings(cleanReadings);
+    } catch (err: any) {
+      setFeedback(err?.message || 'No se pudo analizar la imagen con IA.');
     } finally {
       setOcrLoading(false);
     }
@@ -207,9 +266,9 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    const processedCanvas = preprocessForOcr(video);
+    const base64Data = sourceToJpegBase64(video);
     stopCamera();
-    await runOcrOnCanvas(processedCanvas);
+    await runGeminiOcr(base64Data);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -218,9 +277,9 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
 
     const img = new Image();
     img.onload = async () => {
-      const processedCanvas = preprocessForOcr(img);
+      const base64Data = sourceToJpegBase64(img);
       URL.revokeObjectURL(img.src);
-      await runOcrOnCanvas(processedCanvas);
+      await runGeminiOcr(base64Data);
     };
     img.src = URL.createObjectURL(file);
     e.target.value = '';
@@ -280,13 +339,12 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
         />
       </div>
 
-      {/* Modal de vista previa de Webcam */}
       {showCameraModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-xl border border-slate-200">
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
               <span className="text-sm font-bold text-slate-900">
-                Acerca el tensiómetro o la sección de la hoja
+                Encuadra la pantalla del tensiómetro o la toma
               </span>
               <button
                 type="button"
@@ -308,7 +366,7 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
             </div>
 
             <div className="px-4 py-2 bg-amber-50 text-[11px] text-amber-800 border-t border-amber-100">
-              Consejo: para hojas escritas a lápiz, acércala bien a la cámara con buena luz frontal (sin sombras).
+              Consejo: evita reflejos directos en la pantalla LCD y procura que los dígitos se vean nítidos.
             </div>
 
             <div className="p-4 flex gap-3 bg-slate-50">
@@ -338,7 +396,6 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
         </p>
       )}
 
-      {/* Selector rápido si se detectaron varias tomas en una hoja */}
       {detectedBatch.length > 1 && (
         <div className="flex flex-wrap gap-1.5 pt-1">
           {detectedBatch.map((item, idx) => (
