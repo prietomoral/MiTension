@@ -60,7 +60,6 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
     }
   };
 
-  // Extrae tríadas desde texto dictado por voz
   const parseReadingsFromText = (rawText: string) => {
     const numbers = (rawText.match(/\d{2,3}/g) || [])
       .map(Number)
@@ -124,7 +123,6 @@ export function VoiceOcrCapture({ onValuesExtracted }: VoiceOcrCaptureProps) {
     recognition.start();
   };
 
-  // Convierte el canvas/imagen a JPEG limpio y comprimido para enviar a /api/gemini
   const sourceToJpegBase64 = (source: HTMLVideoElement | HTMLImageElement): string => {
     const rawW = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
     const rawH = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
@@ -241,9 +239,9 @@ No inventes cifras. Si algún dato no está claro o no aparece, pon null. Devuel
       setFeedback(null);
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: 'environment',
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
         },
         audio: false,
       });
@@ -253,6 +251,8 @@ No inventes cifras. Si algún dato no está claro o no aparece, pon null. Devuel
 
       setTimeout(() => {
         if (videoRef.current) {
+          videoRef.current.muted = true;
+          videoRef.current.volume = 0;
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(console.error);
         }

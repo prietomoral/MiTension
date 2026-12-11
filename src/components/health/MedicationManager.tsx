@@ -23,11 +23,24 @@ interface MedicationManagerProps {
   userId: string;
 }
 
+function isSameLocalDay(dateStr?: string): boolean {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
 export function MedicationManager({ userId }: MedicationManagerProps) {
   const [meds, setMeds] = useState<Medication[]>([]);
   const [logs, setLogs] = useState<MedicationLog[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [busyMedId, setBusyMedId] = useState<string | null>(null);
 
   // Campos del formulario (con soporte para fármaco doble)
   const [isCombo, setIsCombo] = useState(false);
@@ -135,45 +148,74 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
   };
 
   const handleTakePill = async (med: Medication) => {
-    const logId = crypto.randomUUID();
-    const log: MedicationLog = {
-      id: logId,
-      medication_id: med.id,
-      user_id: userId,
-      taken_at: new Date().toISOString(),
-      linked_reading_id: null,
-      synced: false,
-    };
+    if (busyMedId === med.id) return;
+    setBusyMedId(med.id);
 
-    const nextRemaining = Math.max(0, (med.pills_remaining ?? 30) - 1);
+    try {
+      // Evita duplicar toma el mismo día si ya consta
+      const existingLogs = await localDb.medicationLogs
+        .where('medication_id')
+        .equals(med.id)
+        .toArray();
+      if (existingLogs.some((l) => isSameLocalDay(l.taken_at))) {
+        await loadData();
+        return;
+      }
 
-    await localDb.medicationLogs.put(log);
-    await localDb.medications.update(med.id, {
-      pills_remaining: nextRemaining,
-      synced: false,
-    });
+      const freshMed = (await localDb.medications.get(med.id)) || med;
+      const logId = crypto.randomUUID();
+      const log: MedicationLog = {
+        id: logId,
+        medication_id: med.id,
+        user_id: userId,
+        taken_at: new Date().toISOString(),
+        linked_reading_id: null,
+        synced: false,
+      };
 
-    syncPendingData().catch(console.error);
-    setJustTaken({ med, logId });
-    setShowLinkBp(false);
-    await loadData();
+      const nextRemaining = Math.max(0, Number(freshMed.pills_remaining ?? 0) - 1);
+
+      await localDb.medicationLogs.put(log);
+      await localDb.medications.update(med.id, {
+        pills_remaining: nextRemaining,
+        synced: false,
+      });
+
+      syncPendingData().catch(console.error);
+      setJustTaken({ med: { ...freshMed, pills_remaining: nextRemaining }, logId });
+      setShowLinkBp(false);
+      await loadData();
+    } finally {
+      setBusyMedId(null);
+    }
   };
 
   const handleUndoTodayTake = async (med: Medication, todayLog: MedicationLog) => {
-    await localDb.medicationLogs.delete(todayLog.id);
-    await supabase.from('medication_logs').delete().eq('id', todayLog.id);
-    await localDb.medications.update(med.id, {
-      pills_remaining: (med.pills_remaining ?? 0) + 1,
-      synced: false,
-    });
-    if (justTaken?.med.id === med.id) setJustTaken(null);
-    await loadData();
+    if (busyMedId === med.id) return;
+    setBusyMedId(med.id);
+
+    try {
+      const freshMed = (await localDb.medications.get(med.id)) || med;
+      const boxMax = freshMed.pills_per_box || 30;
+      const restored = Math.min(boxMax, Number(freshMed.pills_remaining ?? 0) + 1);
+
+      await localDb.medicationLogs.delete(todayLog.id);
+      await supabase.from('medication_logs').delete().eq('id', todayLog.id);
+      await localDb.medications.update(med.id, {
+        pills_remaining: restored,
+        synced: false,
+      });
+      if (justTaken?.med.id === med.id) setJustTaken(null);
+      await loadData();
+    } finally {
+      setBusyMedId(null);
+    }
   };
 
   const handleRefillBox = async (med: Medication) => {
     const boxSize = med.pills_per_box || 30;
     await localDb.medications.update(med.id, {
-      pills_remaining: (med.pills_remaining ?? 0) + boxSize,
+      pills_remaining: Number(med.pills_remaining ?? 0) + boxSize,
       synced: false,
     });
     syncPendingData().catch(console.error);
@@ -225,9 +267,8 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
     return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
   };
 
-  const todayStr = new Date().toISOString().slice(0, 10);
   const takenCount = meds.filter((m) =>
-    logs.some((l) => l.medication_id === m.id && l.taken_at.startsWith(todayStr))
+    logs.some((l) => l.medication_id === m.id && isSameLocalDay(l.taken_at))
   ).length;
 
   return (
@@ -387,7 +428,7 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-emerald-900 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-emerald-600" />
-              ¡Toma de {justTaken.med.name} anotada!
+              ¡Toma de {justTaken.med.name} anotada! (Quedan {justTaken.med.pills_remaining})
             </span>
             <div className="flex items-center gap-3">
               {!showLinkBp && (
@@ -460,7 +501,7 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
         <div className="grid grid-cols-1 gap-4">
           {meds.map((med) => {
             const todayLog = logs.find(
-              (l) => l.medication_id === med.id && l.taken_at.startsWith(todayStr)
+              (l) => l.medication_id === med.id && isSameLocalDay(l.taken_at)
             );
             const isTaken = Boolean(todayLog);
             const isDual = med.name.includes('/');
@@ -487,7 +528,6 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
                 {/* Cabecera: Cápsula realista + Nombre + Botón toma */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3.5 min-w-0">
-                    {/* Cápsula SVG bicolor o monocolor */}
                     <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
                       <svg width="28" height="28" viewBox="0 0 28 28" className="-rotate-45">
                         <defs>
@@ -553,18 +593,20 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
                     {isTaken && todayLog ? (
                       <button
                         type="button"
+                        disabled={busyMedId === med.id}
                         onClick={() => handleUndoTodayTake(med, todayLog)}
                         title="Pulsar para deshacer toma de hoy"
-                        className="w-12 h-12 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-xs transition"
+                        className="w-12 h-12 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-xs transition disabled:opacity-50"
                       >
                         <Check className="w-6 h-6 stroke-[2.5]" />
                       </button>
                     ) : (
                       <button
                         type="button"
+                        disabled={busyMedId === med.id}
                         onClick={() => handleTakePill(med)}
                         title="Marcar toma realizada"
-                        className="w-12 h-12 rounded-full border-2 border-slate-300 hover:border-indigo-500 hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 flex items-center justify-center transition"
+                        className="w-12 h-12 rounded-full border-2 border-slate-300 hover:border-indigo-500 hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 flex items-center justify-center transition disabled:opacity-50"
                       >
                         <Check className="w-5 h-5" />
                       </button>
@@ -612,7 +654,6 @@ export function MedicationManager({ userId }: MedicationManagerProps) {
                     </span>
                   </div>
 
-                  {/* Cuadrícula de alvéolos del blíster a todo el ancho */}
                   <div className="grid grid-cols-10 sm:grid-cols-15 gap-2 pt-0.5">
                     {Array.from({ length: displaySlots }).map((_, idx) => {
                       const available = idx < filledSlots;

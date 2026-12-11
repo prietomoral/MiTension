@@ -8,7 +8,7 @@ interface DailyMedicationReminderProps {
   onMedicationTaken?: () => void;
 }
 
-function isToday(dateStr?: string): boolean {
+function isTodayLocal(dateStr?: string): boolean {
   if (!dateStr) return false;
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return false;
@@ -17,6 +17,15 @@ function isToday(dateStr?: string): boolean {
     d.getFullYear() === now.getFullYear() &&
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate()
+  );
+}
+
+function belongsToCurrentUser(recordUserId: string | undefined, userId: string): boolean {
+  return (
+    !recordUserId ||
+    recordUserId === userId ||
+    userId === 'local-guest-user' ||
+    userId === 'guest'
   );
 }
 
@@ -38,19 +47,17 @@ export function DailyMedicationReminder({
         localDb.medicationLogs.toArray(),
       ]);
 
-      const activeMeds = allMeds.filter((m) => {
-        const belongs =
-          !(m as any).user_id || (m as any).user_id === userId || userId === 'guest';
-        return belongs && m.active !== false;
-      });
+      const activeMeds = allMeds.filter(
+        (m) => belongsToCurrentUser((m as any).user_id, userId) && m.active !== false
+      );
 
       const takenMedIdsToday = new Set(
         allLogs
-          .filter((log) => {
-            const belongs =
-              !(log as any).user_id || (log as any).user_id === userId || userId === 'guest';
-            return belongs && isToday(log.taken_at);
-          })
+          .filter(
+            (log) =>
+              belongsToCurrentUser((log as any).user_id, userId) &&
+              isTodayLocal(log.taken_at)
+          )
           .map((log) => log.medication_id)
       );
 
@@ -65,20 +72,19 @@ export function DailyMedicationReminder({
 
   useEffect(() => {
     checkPendingMedications();
-
-    // Comprueba periódicamente por si cambia el día o se marca desde otra pestaña
     const interval = setInterval(checkPendingMedications, 60_000);
     return () => clearInterval(interval);
   }, [checkPendingMedications]);
 
-  // Lanza notificación del sistema si hay permiso y medicación pendiente
+  // Notificación silenciosa (silent: true) si hay permiso y medicación pendiente
   useEffect(() => {
     if (loading || pendingMeds.length === 0) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
-    const todayKey = `mitension_med_notified_${new Date().toISOString().slice(0, 10)}`;
+    const now = new Date();
+    const todayKey = `mitension_med_notified_${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
     const lastNotifiedHour = sessionStorage.getItem(todayKey);
-    const currentHour = String(new Date().getHours());
+    const currentHour = String(now.getHours());
 
     if (lastNotifiedHour !== currentHour) {
       const names = pendingMeds
@@ -90,10 +96,11 @@ export function DailyMedicationReminder({
           body: `Tienes pendiente tomar hoy: ${names}`,
           icon: '/favicon.ico',
           tag: 'mitension-daily-med',
+          silent: true,
         });
         sessionStorage.setItem(todayKey, currentHour);
       } catch {
-        // Algunos navegadores móviles requieren ServiceWorker para new Notification()
+        // Ignorar si el navegador requiere ServiceWorker
       }
     }
   }, [loading, pendingMeds]);
@@ -107,15 +114,23 @@ export function DailyMedicationReminder({
   const handleMarkAsTaken = async (med: Medication) => {
     setMarkingId(med.id);
     try {
-      const newLog: any = {
+      const newLog: MedicationLog = {
         id: crypto.randomUUID(),
         user_id: userId,
         medication_id: med.id,
         taken_at: new Date().toISOString(),
+        linked_reading_id: null,
         synced: false,
       };
 
+      const currentRemaining = Number(med.pills_remaining ?? 0);
+      const nextRemaining = Math.max(0, currentRemaining - 1);
+
       await localDb.medicationLogs.put(newLog);
+      await localDb.medications.update(med.id, {
+        pills_remaining: nextRemaining,
+        synced: false,
+      });
 
       if (navigator.onLine) {
         syncPendingData().catch(console.error);
@@ -134,15 +149,25 @@ export function DailyMedicationReminder({
     setMarkingId('ALL');
     try {
       const nowIso = new Date().toISOString();
-      const logs: any[] = pendingMeds.map((med) => ({
-        id: crypto.randomUUID(),
-        user_id: userId,
-        medication_id: med.id,
-        taken_at: nowIso,
-        synced: false,
-      }));
 
-      await localDb.medicationLogs.bulkPut(logs);
+      for (const med of pendingMeds) {
+        const log: MedicationLog = {
+          id: crypto.randomUUID(),
+          user_id: userId,
+          medication_id: med.id,
+          taken_at: nowIso,
+          linked_reading_id: null,
+          synced: false,
+        };
+        const currentRemaining = Number(med.pills_remaining ?? 0);
+        const nextRemaining = Math.max(0, currentRemaining - 1);
+
+        await localDb.medicationLogs.put(log);
+        await localDb.medications.update(med.id, {
+          pills_remaining: nextRemaining,
+          synced: false,
+        });
+      }
 
       if (navigator.onLine) {
         syncPendingData().catch(console.error);
@@ -215,6 +240,9 @@ export function DailyMedicationReminder({
                 {med.dosage && (
                   <span className="ml-2 text-xs text-slate-500">{med.dosage}</span>
                 )}
+                <span className="ml-2 text-[11px] text-amber-800 font-medium">
+                  ({med.pills_remaining ?? 0} rest.)
+                </span>
               </div>
             </div>
 
