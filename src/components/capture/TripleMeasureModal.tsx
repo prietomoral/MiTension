@@ -34,7 +34,6 @@ export function TripleMeasureModal({ onClose, onComplete }: TripleMeasureModalPr
     const timer = setInterval(() => {
       setRestingSeconds((prev) => {
         if (prev <= 1) {
-          playBeep();
           setTimeout(() => sysRef.current?.focus(), 100);
           return 0;
         }
@@ -45,32 +44,12 @@ export function TripleMeasureModal({ onClose, onComplete }: TripleMeasureModalPr
     return () => clearInterval(timer);
   }, [restingSeconds]);
 
-  // Pitido suave usando Web Audio API nativa (sin archivos externos)
-  const playBeep = () => {
-    try {
-      const ctx = new AudioContext();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
-    } catch {
-      // Ignorar si el navegador bloquea audio sin interacción
-    }
-  };
-
   // Autopaso dentro del modal
   const handleSysChange = (val: string) => {
     const clean = val.replace(/\D/g, '').slice(0, 3);
     setSys(clean);
-    if (clean.length === 3 || (clean.length === 2 && Number(clean) >= 40 && Number(clean) < 100 && Number(clean[0]) >= 4)) {
-      // Si empieza por 4-9 con 2 dígitos (ej. 95) salta; si empieza por 1-2 espera 3er dígito
-      if (clean.length === 3 || Number(clean[0]) >= 4) {
-        diaRef.current?.focus();
-      }
+    if (clean.length === 3 || (clean.length === 2 && Number(clean[0]) >= 4)) {
+      diaRef.current?.focus();
     }
   };
 
@@ -100,7 +79,6 @@ export function TripleMeasureModal({ onClose, onComplete }: TripleMeasureModalPr
       setStep((step + 1) as 2 | 3);
       setRestingSeconds(60);
     } else {
-      // Descarta la 1ª (índice 0) y promedia la 2ª (índice 1) y 3ª (índice 2)
       const avg: SingleReading = {
         systolic: Math.round((updated[1].systolic + updated[2].systolic) / 2),
         diastolic: Math.round((updated[1].diastolic + updated[2].diastolic) / 2),
@@ -127,7 +105,6 @@ export function TripleMeasureModal({ onClose, onComplete }: TripleMeasureModalPr
           Realiza 3 mediciones separadas por 1 minuto de reposo. La 1ª se descarta automáticamente y se guarda la media de la 2ª y 3ª.
         </p>
 
-        {/* Indicador de pasos */}
         <div className="grid grid-cols-3 gap-2 mb-5">
           {[1, 2, 3].map((n) => (
             <div
@@ -152,7 +129,6 @@ export function TripleMeasureModal({ onClose, onComplete }: TripleMeasureModalPr
           ))}
         </div>
 
-        {/* Temporizador de reposo */}
         {restingSeconds > 0 ? (
           <div className="py-8 text-center space-y-4 bg-amber-50 rounded-xl border border-amber-200 p-4">
             <p className="text-sm font-medium text-amber-900">

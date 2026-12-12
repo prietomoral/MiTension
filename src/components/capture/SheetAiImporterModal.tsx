@@ -74,13 +74,19 @@ export function SheetAiImporterModal({
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
         audio: false,
       });
       streamRef.current = stream;
       setCameraOpen(true);
       setTimeout(() => {
         if (videoRef.current) {
+          videoRef.current.muted = true;
+          videoRef.current.volume = 0;
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(console.error);
         }

@@ -4,6 +4,7 @@ import type { ContextTag, Medication, MedicationLog } from '../../types/health';
 import { TripleMeasureModal } from './TripleMeasureModal';
 import { VoiceOcrCapture } from './VoiceOcrCapture';
 import { SheetAiImporterModal } from './SheetAiImporterModal';
+import { BpTrendChart } from '../history/BpTrendChart';
 import { ReadingsHistory } from '../history/ReadingsHistory';
 import { AppFooter } from '../AppFooter';
 import {
@@ -186,7 +187,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
   const [medReminder, setMedReminder] = useState<string | null>(null);
   const [takenTodayMeds, setTakenTodayMeds] = useState<string[]>([]);
 
-  // Datos de triple toma si procede
   const [isTripleAvg, setIsTripleAvg] = useState(false);
   const [rawReadings, setRawReadings] = useState<
     Array<{ systolic: number; diastolic: number; pulse: number }> | undefined
@@ -205,11 +205,9 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
   const pulRef = useRef<HTMLInputElement>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
 
-  // Desplaza automáticamente hasta el comentario de valoración en cuanto aparece
   useEffect(() => {
     if (!readingFeedback) return;
 
-    // Cierra el teclado virtual en móvil si estaba abierto
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -232,7 +230,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
     };
   }, [readingFeedback]);
 
-  // Consulta las tomas registradas hoy en medicationLogs y las cruza con medications
   useEffect(() => {
     let cancelled = false;
 
@@ -297,7 +294,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
     });
   };
 
-  // Autopaso inteligente entre campos
   const handleSystolicChange = (value: string) => {
     const clean = value.replace(/\D/g, '').slice(0, 3);
     setSystolic(clean);
@@ -470,7 +466,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
           </div>
         </div>
 
-        {/* Captura por Voz y Foto OCR individual */}
         <VoiceOcrCapture
           onValuesExtracted={({ systolic: s, diastolic: d, pulse: p }) => {
             if (s !== undefined) setSystolic(String(s));
@@ -504,7 +499,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Cifras principales con autopaso */}
           <div className="grid grid-cols-3 gap-3 sm:gap-4">
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
               <label className="block text-xs font-semibold text-slate-600 mb-1 text-center">
@@ -558,7 +552,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
             </div>
           </div>
 
-          {/* Fecha y hora */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5">
               <Clock className="w-3.5 h-3.5 text-slate-500" />
@@ -573,7 +566,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
             />
           </div>
 
-          {/* Etiquetas de contexto rápido */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-2">
               Contexto de la toma
@@ -617,7 +609,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
             )}
           </div>
 
-          {/* Síntomas */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-2">
               Síntomas percibidos
@@ -643,7 +634,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
             </div>
           </div>
 
-          {/* Notas libres */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Notas adicionales (opcional)
@@ -657,7 +647,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
             />
           </div>
 
-          {/* Botón Guardar */}
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="submit"
@@ -675,7 +664,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
           </div>
         </form>
 
-        {/* Valoración y consejos automáticos centrados tras guardar */}
         {readingFeedback && (() => {
           const styles = getFeedbackStyles(readingFeedback.level);
           return (
@@ -738,12 +726,14 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
         })()}
       </div>
 
+      {/* Gráfica de evolución de tensión y pulso */}
+      <BpTrendChart userId={userId} refreshTrigger={historyVersion} />
+
       {/* Historial completo con rectificación y eliminación */}
       <ReadingsHistory userId={userId} refreshTrigger={historyVersion} />
 
       <AppFooter />
 
-      {/* Modal Triple Toma */}
       {showTripleModal && (
         <TripleMeasureModal
           onClose={() => setShowTripleModal(false)}
@@ -758,7 +748,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
         />
       )}
 
-      {/* Modal Importador de Hoja Completa con IA */}
       {showSheetImporter && (
         <SheetAiImporterModal
           userId={userId}
