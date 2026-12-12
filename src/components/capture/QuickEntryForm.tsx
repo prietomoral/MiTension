@@ -4,7 +4,6 @@ import type { ContextTag, Medication, MedicationLog } from '../../types/health';
 import { TripleMeasureModal } from './TripleMeasureModal';
 import { VoiceOcrCapture } from './VoiceOcrCapture';
 import { SheetAiImporterModal } from './SheetAiImporterModal';
-import { BpTrendChart } from '../history/BpTrendChart';
 import { ReadingsHistory } from '../history/ReadingsHistory';
 import { AppFooter } from '../AppFooter';
 import {
@@ -725,9 +724,6 @@ export function QuickEntryForm({ userId, refreshTrigger = 0 }: QuickEntryFormPro
           );
         })()}
       </div>
-
-      {/* Gráfica de evolución de tensión y pulso */}
-      <BpTrendChart userId={userId} refreshTrigger={historyVersion} />
 
       {/* Historial completo con rectificación y eliminación */}
       <ReadingsHistory userId={userId} refreshTrigger={historyVersion} />
